@@ -3,83 +3,26 @@
 import React, { useState } from "react";
 import { useRole } from "@/context/RoleContext";
 import {
-  Activity,
   Download,
   Search,
-  Filter,
   ShieldCheck,
-  Clock,
+  ChevronRight,
   Terminal,
   AlertTriangle
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 
-interface AuditLog {
-  id: string;
-  timestamp: string;
-  actor: string;
-  role: string;
-  action: string;
-  target: string;
-  ipAddress: string;
-  shaHash: string;
-}
-
 export default function SecurityAuditLogs() {
-  const { role } = useRole();
+  const { role, auditLogs } = useRole();
   const [searchTerm, setSearchTerm] = useState("");
-
-  const logs: AuditLog[] = [
-    {
-      id: "LOG-901",
-      timestamp: "2026-06-06 09:21:20",
-      actor: "Sarah Jenkins",
-      role: "approver",
-      action: "APPROVED_BID_AWARD",
-      target: "RFQ-1024 -> Zenith Solutions Corp",
-      ipAddress: "192.168.1.45",
-      shaHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    },
-    {
-      id: "LOG-900",
-      timestamp: "2026-06-06 09:18:10",
-      actor: "Dhruv Patel",
-      role: "officer",
-      action: "SUBMITTED_BID_RECOMMENDATION",
-      target: "RFQ-1024 -> Zenith Solutions",
-      ipAddress: "192.168.1.12",
-      shaHash: "7b502c3a1f48c2c8f8d9b1c7d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1"
-    },
-    {
-      id: "LOG-899",
-      timestamp: "2026-06-06 09:05:42",
-      actor: "Acme Supplies Ltd",
-      role: "vendor",
-      action: "SUBMITTED_QUOTATION",
-      target: "RFQ-1024 (IT Equipment)",
-      ipAddress: "203.0.113.88",
-      shaHash: "bc3e34a2e5d6f789a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3"
-    },
-    {
-      id: "LOG-898",
-      timestamp: "2026-06-06 08:30:15",
-      actor: "Alex Rivera",
-      role: "admin",
-      action: "MODIFIED_SYSTEM_SETTINGS",
-      target: "Tax configuration settings updated (IGST to 18%)",
-      ipAddress: "192.168.1.2",
-      shaHash: "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
-    }
-  ];
 
   const handleExport = () => {
     alert("Exporting security log registers as CSV spreadsheet...");
   };
 
-  const filteredLogs = logs.filter(
+  const filteredLogs = auditLogs.filter(
     (l) =>
       l.actor.toLowerCase().includes(searchTerm.toLowerCase()) ||
       l.action.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -98,7 +41,7 @@ export default function SecurityAuditLogs() {
           </p>
         </div>
         <div>
-          <Button variant="outline" size="sm" onClick={handleExport}>
+          <Button variant="outline" size="sm" onClick={handleExport} className="cursor-pointer">
             <Download className="w-3.5 h-3.5 mr-1" /> Export CSV Log
           </Button>
         </div>
@@ -106,7 +49,7 @@ export default function SecurityAuditLogs() {
 
       {role !== "admin" ? (
         <div className="p-6 border border-dashed border-border rounded-2xl bg-muted/40 text-center max-w-md mx-auto space-y-3">
-          <AlertTriangle className="w-8 h-8 text-primary mx-auto" />
+          <AlertTriangle className="w-8 h-8 text-primary mx-auto animate-bounce" />
           <p className="font-bold text-sm">Administrator Access Required</p>
           <p className="text-xs text-muted-foreground">
             Please select the **Admin** role in the top header menu to simulate viewing the security audit consoles.
@@ -124,6 +67,59 @@ export default function SecurityAuditLogs() {
               </p>
             </div>
           </div>
+
+          {/* Cryptographic Ledger Chain Visualizer */}
+          <Card className="bg-card border-border shadow-sm overflow-hidden">
+            <CardHeader className="bg-muted/10 border-b border-border/80">
+              <CardTitle className="font-display text-sm flex items-center gap-1.5">
+                <Terminal className="w-4 h-4 text-emerald-500 animate-pulse" /> Cryptographic Ledger Chain Visualizer
+              </CardTitle>
+              <CardDescription>Visual link representation of the immutable SHA-256 block sequence</CardDescription>
+            </CardHeader>
+            <CardContent className="p-4 overflow-x-auto flex items-center gap-4 py-6 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
+              {auditLogs.slice().reverse().map((log, index) => {
+                return (
+                  <React.Fragment key={log.id}>
+                    {index > 0 && (
+                      <div className="flex flex-col items-center shrink-0">
+                        <ChevronRight className="w-6 h-6 text-emerald-500 animate-pulse" />
+                        <span className="text-[9px] text-muted-foreground/60 font-mono mt-1 font-bold">LINKED</span>
+                      </div>
+                    )}
+                    <div className="p-4 bg-muted/40 border border-border rounded-xl shrink-0 w-64 space-y-3 relative hover:border-emerald-500/50 hover:shadow-md transition-all duration-300">
+                      <div className="flex justify-between items-center">
+                        <span className="text-[10px] font-bold text-primary dark:text-secondary font-mono bg-primary/10 px-2 py-0.5 rounded">
+                          Block #{log.id}
+                        </span>
+                        <span className="flex items-center gap-1 text-[9px] text-emerald-600 dark:text-emerald-400 font-bold uppercase">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span> Verified
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-xs font-bold text-foreground truncate">{log.action}</p>
+                        <p className="text-[10px] text-muted-foreground truncate">{log.target}</p>
+                        <p className="text-[9px] text-muted-foreground/80 font-mono italic">By: {log.actor} ({log.role})</p>
+                      </div>
+                      <div className="pt-2 border-t border-border/60 space-y-1.5">
+                        <div className="space-y-0.5">
+                          <span className="text-[8px] uppercase font-bold text-muted-foreground/85">Prev Hash:</span>
+                          <p className="text-[8px] font-mono text-muted-foreground truncate" title={log.prevHash}>
+                            {log.prevHash || "0000000000000000000000000000000000000000000000000000000000000000"}
+                          </p>
+                        </div>
+                        <div className="space-y-0.5">
+                          <span className="text-[8px] uppercase font-bold text-primary/85">Block Hash:</span>
+                          <p className="text-[8px] font-mono text-emerald-600 dark:text-emerald-400 font-bold truncate" title={log.shaHash}>
+                            {log.shaHash}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </React.Fragment>
+                );
+              })}
+            </CardContent>
+          </Card>
 
           {/* Search filters */}
           <Card className="bg-card border-border">
@@ -157,7 +153,7 @@ export default function SecurityAuditLogs() {
                   </thead>
                   <tbody className="divide-y divide-border font-mono text-[11px]">
                     {filteredLogs.map((l) => (
-                      <tr key={l.id} className="hover:bg-muted/10">
+                      <tr key={l.id} className="hover:bg-muted/10 transition-colors">
                         <td className="p-4 text-muted-foreground whitespace-nowrap">{l.timestamp}</td>
                         <td className="p-4 font-sans font-bold text-foreground">
                           {l.actor} <span className="text-[9px] uppercase px-1 rounded bg-primary/15 text-primary ml-1">{l.role}</span>

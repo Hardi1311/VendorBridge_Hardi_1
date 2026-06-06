@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { useRole } from "@/context/RoleContext";
+import { useRole, RfqItem, RfqRecord } from "@/context/RoleContext";
 import {
   Plus,
   ChevronRight,
@@ -10,95 +10,34 @@ import {
   Sliders,
   Calendar,
   PlusCircle,
-  CheckCircle2
+  CheckCircle2,
+  AlertCircle
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Slider } from "@/components/ui/slider";
-
-// Initial Mock RFQ records
-interface RfqItem {
-  description: string;
-  qty: number;
-  unit: string;
-}
-
-interface RfqRecord {
-  id: string;
-  title: string;
-  description: string;
-  items: RfqItem[];
-  status: "Draft" | "Published" | "Closed" | "Awarded";
-  bids: number;
-  deadline: string;
-}
-
-// Bids for Comparison Matrix
-interface BidLineItem {
-  desc: string;
-  qty: number;
-  acmePrice: number;
-  zenithPrice: number;
-  apexPrice: number;
-}
-
-const mockBids: BidLineItem[] = [
-  { desc: "Server Nodes (Intel Xeon 64-Core)", qty: 2, acmePrice: 4500, zenithPrice: 4200, apexPrice: 4700 },
-  { desc: "Managed Network Switches (48-Port)", qty: 4, acmePrice: 850, zenithPrice: 920, apexPrice: 800 },
-  { desc: "Uninterruptible Power Supply (UPS) 10kVA", qty: 2, acmePrice: 1200, zenithPrice: 1300, apexPrice: 1150 },
-];
-
-const vendorStats = {
-  acme: { rating: 4.8, leadTimeDays: 5 },
-  zenith: { rating: 4.2, leadTimeDays: 3 },
-  apex: { rating: 4.5, leadTimeDays: 7 },
-};
 
 export default function RfqWorkspace() {
-  const { role } = useRole();
-  const [rfqList, setRfqList] = useState<RfqRecord[]>([
-    {
-      id: "RFQ-1024",
-      title: "IT Infrastructure Upgrade",
-      description: "Procurement of Xeon server racks, managed PoE switches, and high-capacity UPS nodes.",
-      status: "Closed",
-      bids: 3,
-      deadline: "2026-06-05",
-      items: [
-        { description: "Server Nodes (Intel Xeon 64-Core)", qty: 2, unit: "units" },
-        { description: "Managed Network Switches (48-Port)", qty: 4, unit: "units" },
-        { description: "Uninterruptible Power Supply (UPS) 10kVA", qty: 2, unit: "units" },
-      ],
-    },
-    {
-      id: "RFQ-1025",
-      title: "Raw Silicon Batch 4B",
-      description: "High purity semiconductor grade raw silicon wafers for manufacturing labs.",
-      status: "Published",
-      bids: 1,
-      deadline: "2026-06-18",
-      items: [
-        { description: "12-inch wafers (Pack of 50)", qty: 10, unit: "packs" },
-      ],
-    },
-    {
-      id: "RFQ-1022",
-      title: "Logistics Routing Contract",
-      description: "Freight forwarding and container transportation from Seattle port to warehouses.",
-      status: "Awarded",
-      bids: 5,
-      deadline: "2026-06-01",
-      items: [
-        { description: "Standard container shipment", qty: 12, unit: "runs" },
-      ],
-    },
-  ]);
+  const {
+    role,
+    rfqs: rfqList,
+    quotes: allQuotes,
+    createRFQ,
+    recommendQuote,
+    priceWeight: priceWeightContext,
+    deliveryWeight: deliveryWeightContext,
+    ratingWeight: ratingWeightContext,
+    setWeights
+  } = useRole();
 
   // View States
   const [activeTab, setActiveTab] = useState<"list" | "create" | "compare">("list");
-  const [selectedRfq, setSelectedRfq] = useState<RfqRecord | null>(null);
+  const [selectedRfqId, setSelectedRfqId] = useState<string | null>(null);
+
+  const selectedRfq = useMemo(() => {
+    return rfqList.find((r) => r.id === selectedRfqId) || null;
+  }, [rfqList, selectedRfqId]);
 
   // RFQ Creation Wizard Form States
   const [newTitle, setNewTitle] = useState("");
@@ -109,66 +48,63 @@ export default function RfqWorkspace() {
   ]);
   const [wizardStep, setWizardStep] = useState(1);
 
-  // Slider Weights for Quotation scoring engine (WOW feature)
-  const [priceWeight, setPriceWeight] = useState([60]); // default 60% importance on price
-  const [deliveryWeight, setDeliveryWeight] = useState([20]); // default 20% on speed
-  const [ratingWeight, setRatingWeight] = useState([20]); // default 20% on reputation
+  // Local weight values (initialised from context)
+  const [localPriceWeight, setLocalPriceWeight] = useState(priceWeightContext);
+  const [localDeliveryWeight, setLocalDeliveryWeight] = useState(deliveryWeightContext);
+  const [localRatingWeight, setLocalRatingWeight] = useState(ratingWeightContext);
 
-  // Mock Vendor Reputations used in engine calculations
+  // Synchronise weights when context updates
+  React.useEffect(() => {
+    setLocalPriceWeight(priceWeightContext);
+    setLocalDeliveryWeight(deliveryWeightContext);
+    setLocalRatingWeight(ratingWeightContext);
+  }, [priceWeightContext, deliveryWeightContext, ratingWeightContext]);
+
+  // Filter bids for matrix dynamically
+  const currentQuotes = useMemo(() => {
+    if (!selectedRfq) return [];
+    return allQuotes.filter((q) => q.rfqId === selectedRfq.id);
+  }, [allQuotes, selectedRfq]);
 
   // Recalculate Scoring Matrix dynamically based on Sliders
   const calculatedBids = useMemo(() => {
-    // Total Prices
-    const totals = {
-      acme: mockBids.reduce((sum, item) => sum + item.acmePrice * item.qty, 0),
-      zenith: mockBids.reduce((sum, item) => sum + item.zenithPrice * item.qty, 0),
-      apex: mockBids.reduce((sum, item) => sum + item.apexPrice * item.qty, 0),
+    if (currentQuotes.length === 0) return [];
+
+    const minPrice = Math.min(...currentQuotes.map((q) => q.totalPrice));
+    const minLeadTime = Math.min(...currentQuotes.map((q) => q.leadTimeDays));
+
+    const pw = localPriceWeight / 100;
+    const dw = localDeliveryWeight / 100;
+    const rw = localRatingWeight / 100;
+
+    const ratingLookup: Record<string, number> = {
+      "Acme Industrial": 4.8,
+      "Zenith Solutions": 4.2,
+      "Apex Supplies": 4.5
     };
 
-    const minPrice = Math.min(totals.acme, totals.zenith, totals.apex);
-    const minLeadTime = Math.min(vendorStats.acme.leadTimeDays, vendorStats.zenith.leadTimeDays, vendorStats.apex.leadTimeDays);
-
-    // Compute scores out of 100 based on weights
-    const pw = priceWeight[0] / 100;
-    const dw = deliveryWeight[0] / 100;
-    const rw = ratingWeight[0] / 100;
-
-    const computeScore = (price: number, leadTime: number, rating: number) => {
+    const computeScore = (price: number, leadTime: number, vendorName: string) => {
       const priceFactor = minPrice / price; // lower is better, max value = 1
       const deliveryFactor = minLeadTime / leadTime; // lower lead time is better, max = 1
+      const rating = ratingLookup[vendorName] || 4.0;
       const ratingFactor = rating / 5; // rating out of 5, max = 1
 
       const weighted = (priceFactor * pw + deliveryFactor * dw + ratingFactor * rw) * 100;
       return Math.round(weighted);
     };
 
-    return [
-      {
-        name: "Acme Industrial",
-        total: totals.acme,
-        leadTime: `${vendorStats.acme.leadTimeDays} days`,
-        rating: `${vendorStats.acme.rating} / 5.0`,
-        score: computeScore(totals.acme, vendorStats.acme.leadTimeDays, vendorStats.acme.rating),
-        highlight: totals.acme === minPrice
-      },
-      {
-        name: "Zenith Solutions",
-        total: totals.zenith,
-        leadTime: `${vendorStats.zenith.leadTimeDays} days`,
-        rating: `${vendorStats.zenith.rating} / 5.0`,
-        score: computeScore(totals.zenith, vendorStats.zenith.leadTimeDays, vendorStats.zenith.rating),
-        highlight: totals.zenith === minPrice
-      },
-      {
-        name: "Apex Supplies",
-        total: totals.apex,
-        leadTime: `${vendorStats.apex.leadTimeDays} days`,
-        rating: `${vendorStats.apex.rating} / 5.0`,
-        score: computeScore(totals.apex, vendorStats.apex.leadTimeDays, vendorStats.apex.rating),
-        highlight: totals.apex === minPrice
-      },
-    ].sort((a, b) => b.score - a.score); // sort highest score first
-  }, [priceWeight, deliveryWeight, ratingWeight]);
+    return currentQuotes.map((q) => {
+      const score = computeScore(q.totalPrice, q.leadTimeDays, q.vendorName);
+      return {
+        name: q.vendorName,
+        total: q.totalPrice,
+        leadTime: `${q.leadTimeDays} days`,
+        rating: `${ratingLookup[q.vendorName] || 4.0} / 5.0`,
+        score,
+        highlight: q.totalPrice === minPrice
+      };
+    }).sort((a, b) => b.score - a.score); // sort highest score first
+  }, [currentQuotes, localPriceWeight, localDeliveryWeight, localRatingWeight]);
 
   // Add line item to creation form
   const addLineItem = () => {
@@ -182,16 +118,19 @@ export default function RfqWorkspace() {
 
   // Submit RFQ Wizard
   const handleCreateRfq = () => {
-    const rfq: RfqRecord = {
-      id: `RFQ-${Math.floor(1000 + Math.random() * 9000)}`,
-      title: newTitle || "Untitled Procurement",
-      description: newDesc || "No description provided.",
-      status: "Published",
-      bids: 0,
-      deadline: newDeadline,
-      items: newItems.filter(item => item.description.trim() !== ""),
-    };
-    setRfqList([rfq, ...rfqList]);
+    const itemsToCreate = newItems.filter(item => item.description.trim() !== "");
+    if (itemsToCreate.length === 0) {
+      alert("Please add at least one line item.");
+      return;
+    }
+
+    const createdId = createRFQ(
+      newTitle || "Untitled Procurement",
+      newDesc || "No description provided.",
+      newDeadline,
+      itemsToCreate
+    );
+
     setActiveTab("list");
     setWizardStep(1);
     setNewTitle("");
@@ -200,14 +139,14 @@ export default function RfqWorkspace() {
   };
 
   const handleOpenCompare = (rfq: RfqRecord) => {
-    setSelectedRfq(rfq);
+    setSelectedRfqId(rfq.id);
     setActiveTab("compare");
   };
 
-  const handleAwardRecommendation = (vendorName: string) => {
+  const handleAwardRecommendation = (vendorName: string, amount: number) => {
     if (!selectedRfq) return;
-    setRfqList(prev => prev.map(r => r.id === selectedRfq.id ? { ...r, status: "Awarded" } : r));
-    alert(`Success! Recommended award for ${selectedRfq.id} sent to Manager with recommendation: ${vendorName}`);
+    recommendQuote(selectedRfq.id, vendorName, amount);
+    alert(`Success! Recommended award for ${selectedRfq.id} sent to Sarah Jenkins with recommendation: ${vendorName}`);
     setActiveTab("list");
   };
 
@@ -230,7 +169,7 @@ export default function RfqWorkspace() {
             </Button>
           )}
           {activeTab === "list" && role === "officer" && (
-            <Button onClick={() => setActiveTab("create")} className="bg-primary hover:bg-primary/95 text-primary-foreground">
+            <Button onClick={() => setActiveTab("create")} className="bg-primary hover:bg-primary/95 text-primary-foreground font-semibold shadow-sm">
               <Plus className="w-4.5 h-4.5 mr-1" /> Create RFQ
             </Button>
           )}
@@ -281,6 +220,8 @@ export default function RfqWorkspace() {
                                 ? "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 font-bold uppercase text-[9px]"
                                 : rfq.status === "Closed"
                                 ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 font-bold uppercase text-[9px]"
+                                : rfq.status === "Awaiting Approval"
+                                ? "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300 font-bold uppercase text-[9px]"
                                 : rfq.status === "Awarded"
                                 ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 font-bold uppercase text-[9px]"
                                 : "bg-zinc-100 text-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-300 font-bold uppercase text-[9px]"
@@ -293,17 +234,22 @@ export default function RfqWorkspace() {
                           {rfq.status === "Closed" && (
                             <Button
                               size="sm"
-                              className="bg-secondary hover:bg-secondary/90 text-secondary-foreground font-semibold flex items-center gap-1 shadow-sm ml-auto"
+                              className="bg-secondary hover:bg-secondary/90 text-secondary-foreground font-semibold flex items-center gap-1 shadow-sm ml-auto cursor-pointer"
                               onClick={() => handleOpenCompare(rfq)}
                             >
                               <Sliders className="w-3.5 h-3.5" /> Compare & Award
                             </Button>
                           )}
                           {rfq.status === "Published" && (
-                            <span className="text-xs text-muted-foreground italic">Awaiting deadline</span>
+                            <span className="text-xs text-muted-foreground italic flex items-center justify-end gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping"></span> Awaiting bids
+                            </span>
+                          )}
+                          {rfq.status === "Awaiting Approval" && (
+                            <span className="text-xs text-purple-600 dark:text-purple-400 font-medium italic">Sent for clearance</span>
                           )}
                           {rfq.status === "Awarded" && (
-                            <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1 justify-end">
+                            <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1 justify-end">
                               <CheckCircle2 className="w-3.5 h-3.5" /> Award finalized
                             </span>
                           )}
@@ -364,8 +310,21 @@ export default function RfqWorkspace() {
                     onChange={(e) => setNewDeadline(e.target.value)}
                   />
                 </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-muted-foreground uppercase">Tender Attachments / Technical Specs</label>
+                  <Input
+                    type="file"
+                    className="text-xs file:mr-4 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
+                    onChange={(e) => {
+                      const files = e.target.files;
+                      if (files && files.length > 0) {
+                        alert(`File attached successfully: ${files[0].name} (${Math.round(files[0].size / 1024)} KB)`);
+                      }
+                    }}
+                  />
+                </div>
                 <div className="flex justify-end pt-4">
-                  <Button onClick={() => setWizardStep(2)} className="bg-primary hover:bg-primary/95 text-primary-foreground">
+                  <Button onClick={() => setWizardStep(2)} className="bg-primary hover:bg-primary/95 text-primary-foreground font-semibold">
                     Next: Line Items <ChevronRight className="w-4 h-4 ml-1" />
                   </Button>
                 </div>
@@ -382,7 +341,7 @@ export default function RfqWorkspace() {
                 </div>
                 <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
                   {newItems.map((item, index) => (
-                    <div key={index} className="flex gap-2 items-center bg-muted/30 p-3 rounded-lg border border-border">
+                    <div key={index} className="flex gap-2 items-center bg-muted/30 p-3 rounded-lg border border-border animate-in fade-in duration-200">
                       <div className="flex-1">
                         <Input
                           placeholder="Item description / Specifications"
@@ -432,7 +391,7 @@ export default function RfqWorkspace() {
                   <Button variant="outline" onClick={() => setWizardStep(1)}>
                     Back
                   </Button>
-                  <Button onClick={() => setWizardStep(3)} className="bg-primary hover:bg-primary/95 text-primary-foreground">
+                  <Button onClick={() => setWizardStep(3)} className="bg-primary hover:bg-primary/95 text-primary-foreground font-semibold">
                     Next: Assign Vendors <ChevronRight className="w-4 h-4 ml-1" />
                   </Button>
                 </div>
@@ -448,7 +407,7 @@ export default function RfqWorkspace() {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between p-3 border border-border rounded-xl bg-card">
                     <div>
-                      <p className="font-bold text-xs">Acme Industrial Ltd</p>
+                      <p className="font-bold text-xs">Acme Industrial Supplies</p>
                       <p className="text-[10px] text-muted-foreground">Category: Materials, IT Hardware • Rating: 4.8★</p>
                     </div>
                     <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">Auto Match</Badge>
@@ -472,7 +431,7 @@ export default function RfqWorkspace() {
                   <Button variant="outline" onClick={() => setWizardStep(2)}>
                     Back
                   </Button>
-                  <Button onClick={handleCreateRfq} className="bg-primary hover:bg-primary/95 text-primary-foreground flex items-center gap-1 font-bold shadow-md">
+                  <Button onClick={handleCreateRfq} className="bg-primary hover:bg-primary/95 text-primary-foreground flex items-center gap-1 font-bold shadow-md cursor-pointer">
                     <Zap className="w-4.5 h-4.5" /> Publish & Assign Tenders
                   </Button>
                 </div>
@@ -486,224 +445,247 @@ export default function RfqWorkspace() {
       {activeTab === "compare" && selectedRfq && (
         <div className="space-y-6">
           {/* Section Summary */}
-          <div className="p-4 bg-primary text-primary-foreground rounded-2xl flex flex-col md:flex-row justify-between md:items-center gap-4 shadow-lg border border-primary/20">
+          <div className="p-5 bg-gradient-to-r from-primary to-secondary text-primary-foreground rounded-2xl flex flex-col md:flex-row justify-between md:items-center gap-4 shadow-lg border border-primary/20 animate-in slide-in-from-top-4 duration-300">
             <div>
-              <span className="text-[10px] font-bold uppercase bg-accent text-accent-foreground px-2 py-0.5 rounded-full">Comparative Analysis Console</span>
-              <h3 className="text-xl font-bold font-display mt-1.5">{selectedRfq.title} ({selectedRfq.id})</h3>
-              <p className="text-xs text-primary-foreground/85 mt-1 leading-normal">{selectedRfq.description}</p>
+              <span className="text-[10px] font-bold uppercase bg-accent text-accent-foreground px-2 py-0.5 rounded-full select-none">
+                Comparative Analysis Console
+              </span>
+              <h3 className="text-xl font-bold font-display mt-2">{selectedRfq.title} ({selectedRfq.id})</h3>
+              <p className="text-xs text-primary-foreground/90 mt-1 leading-normal max-w-2xl">{selectedRfq.description}</p>
             </div>
             <div className="shrink-0 flex items-center gap-2">
-              <Button size="sm" variant="secondary" onClick={() => setActiveTab("list")}>
+              <Button size="sm" variant="secondary" onClick={() => setActiveTab("list")} className="font-semibold bg-white text-primary hover:bg-white/95">
                 Close Matrix
               </Button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* Left: Dynamic Weighted Scoring Config Sliders */}
-            <Card className="bg-card border-border shadow-sm">
-              <CardHeader className="border-b border-border/80">
-                <CardTitle className="font-display text-base flex items-center gap-1.5">
-                  <Sliders className="w-4.5 h-4.5 text-primary" /> Recommendation Engine
-                </CardTitle>
-                <CardDescription>Adjust weight factors to dynamically score bids</CardDescription>
-              </CardHeader>
-              <CardContent className="pt-6 space-y-6">
-                {/* Slider 1: Price Importance */}
-                <div className="space-y-2">
-                  <div className="flex justify-between text-xs font-bold">
-                    <span>Price Importance</span>
-                    <span className="text-primary">{priceWeight}%</span>
-                  </div>
-                  <Slider
-                    value={priceWeight}
-                    onValueChange={(val) => {
-                      const currentVal = Array.isArray(val) ? val[0] : val;
-                      setPriceWeight([currentVal]);
-                      // Adjust other weights proportionately
-                      const remaining = 100 - currentVal;
-                      setDeliveryWeight([Math.round(remaining / 2)]);
-                      setRatingWeight([Math.round(remaining / 2)]);
-                    }}
-                    max={100}
-                    step={5}
-                  />
-                  <p className="text-[10px] text-muted-foreground leading-normal">Heavily favors bids with lowest aggregate prices.</p>
-                </div>
-
-                {/* Slider 2: Delivery Speed */}
-                <div className="space-y-2">
-                  <div className="flex justify-between text-xs font-bold">
-                    <span>Lead Time Speed</span>
-                    <span className="text-secondary">{deliveryWeight}%</span>
-                  </div>
-                  <Slider
-                    value={deliveryWeight}
-                    onValueChange={(val) => {
-                      const currentVal = Array.isArray(val) ? val[0] : val;
-                      setDeliveryWeight([currentVal]);
-                      const remaining = 100 - currentVal;
-                      setPriceWeight([Math.round(remaining * 0.75)]);
-                      setRatingWeight([Math.round(remaining * 0.25)]);
-                    }}
-                    max={100}
-                    step={5}
-                  />
-                  <p className="text-[10px] text-muted-foreground">Heavily favors bids with faster lead timelines.</p>
-                </div>
-
-                {/* Slider 3: Reputation */}
-                <div className="space-y-2">
-                  <div className="flex justify-between text-xs font-bold">
-                    <span>Supplier Rating</span>
-                    <span className="text-success">{ratingWeight}%</span>
-                  </div>
-                  <Slider
-                    value={ratingWeight}
-                    onValueChange={(val) => {
-                      const currentVal = Array.isArray(val) ? val[0] : val;
-                      setRatingWeight([currentVal]);
-                      const remaining = 100 - currentVal;
-                      setPriceWeight([Math.round(remaining * 0.75)]);
-                      setDeliveryWeight([Math.round(remaining * 0.25)]);
-                    }}
-                    max={100}
-                    step={5}
-                  />
-                  <p className="text-[10px] text-muted-foreground">Heavily favors suppliers with proven track scores.</p>
-                </div>
-
-                {/* Scoring Funnel Recommendation output */}
-                <div className="p-4 rounded-xl bg-accent/30 border border-accent/20 space-y-2">
-                  <h4 className="font-bold text-xs text-primary dark:text-primary-foreground flex items-center gap-1">
-                    <Zap className="w-4 h-4 fill-primary/10" /> Engine Recommendation:
-                  </h4>
-                  <div className="flex items-center justify-between mt-1">
-                    <span className="font-bold text-sm text-foreground">{calculatedBids[0].name}</span>
-                    <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px]">Score: {calculatedBids[0].score}/100</Badge>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">
-                    Based on sliders, this is the optimal bid balancing cost, timeline, and rating criteria.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Right Side Double Column: Side-by-Side Comparison Matrix */}
-            <div className="lg:col-span-2 space-y-6">
-              {/* Matrix Table Card */}
-              <Card className="bg-card border-border shadow-sm overflow-hidden">
-                <CardHeader className="bg-muted/30 border-b border-border/80">
-                  <CardTitle className="font-display text-base">Per Line Item Bid Breakdown</CardTitle>
-                  <CardDescription>Lowest price highlighted in emerald highlights.</CardDescription>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="border-b border-border text-muted-foreground font-bold uppercase bg-muted/10">
-                          <th className="p-4">Item Specifications</th>
-                          <th className="p-4 text-center">Qty</th>
-                          <th className="p-4">Acme Industrial</th>
-                          <th className="p-4">Zenith Solutions</th>
-                          <th className="p-4">Apex Supplies</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {mockBids.map((b, i) => {
-                          const min = Math.min(b.acmePrice, b.zenithPrice, b.apexPrice);
-                          return (
-                            <tr key={i} className="hover:bg-muted/10">
-                              <td className="p-4 font-semibold text-foreground">{b.desc}</td>
-                              <td className="p-4 text-center text-muted-foreground">{b.qty}</td>
-                              {/* Acme price cell */}
-                              <td className={`p-4 ${b.acmePrice === min ? "bg-emerald-50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-400 font-bold" : ""}`}>
-                                ${b.acmePrice}
-                              </td>
-                              {/* Zenith price cell */}
-                              <td className={`p-4 ${b.zenithPrice === min ? "bg-emerald-50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-400 font-bold" : ""}`}>
-                                ${b.zenithPrice}
-                              </td>
-                              {/* Apex price cell */}
-                              <td className={`p-4 ${b.apexPrice === min ? "bg-emerald-50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-400 font-bold" : ""}`}>
-                                ${b.apexPrice}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                        {/* Totals Summary Row */}
-                        <tr className="font-bold bg-muted/20 border-t border-border">
-                          <td className="p-4 text-sm">Aggregate Total Bid</td>
-                          <td className="p-4"></td>
-                          {/* Acme total */}
-                          <td className={`p-4 text-sm ${calculatedBids.find(b => b.name === "Acme Industrial")?.highlight ? "text-emerald-600 dark:text-emerald-400 font-bold" : ""}`}>
-                            $11,500
-                          </td>
-                          {/* Zenith total */}
-                          <td className={`p-4 text-sm ${calculatedBids.find(b => b.name === "Zenith Solutions")?.highlight ? "text-emerald-600 dark:text-emerald-400 font-bold" : ""}`}>
-                            $10,680
-                          </td>
-                          {/* Apex total */}
-                          <td className={`p-4 text-sm ${calculatedBids.find(b => b.name === "Apex Supplies")?.highlight ? "text-emerald-600 dark:text-emerald-400 font-bold" : ""}`}>
-                            $10,900
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Dynamic Rankings & Direct Award Action */}
-              <Card className="bg-card border-border shadow-sm">
-                <CardHeader>
-                  <CardTitle className="font-display text-base">Weighted Supplier Scores</CardTitle>
-                  <CardDescription>Recalculates instantly when weights adjust above.</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {calculatedBids.map((bid, index) => (
-                    <div
-                      key={bid.name}
-                      className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all duration-300 ${
-                        index === 0
-                          ? "border-emerald-500 bg-emerald-50/20 dark:bg-emerald-950/10 shadow-sm"
-                          : "border-border hover:bg-muted/20"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className={`w-8 h-8 rounded-lg font-bold flex items-center justify-center text-xs font-display ${
-                          index === 0 ? "bg-emerald-500 text-white" : "bg-muted text-muted-foreground"
-                        }`}>
-                          #{index + 1}
-                        </div>
-                        <div>
-                          <p className="font-bold text-sm text-foreground">{bid.name}</p>
-                          <p className="text-[10px] text-muted-foreground flex gap-3">
-                            <span>Rating: <strong className="text-foreground">{bid.rating}</strong></span>
-                            <span>Lead Time: <strong className="text-foreground">{bid.leadTime}</strong></span>
-                            <span>Total Price: <strong className="text-foreground">${bid.total.toLocaleString()}</strong></span>
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <div className="text-right">
-                          <p className="text-[10px] text-muted-foreground font-semibold">Match Score</p>
-                          <p className={`text-lg font-bold font-display ${index === 0 ? "text-emerald-600 dark:text-emerald-400" : "text-foreground"}`}>{bid.score}/100</p>
-                        </div>
-                        <Button
-                          size="sm"
-                          onClick={() => handleAwardRecommendation(bid.name)}
-                          className={index === 0 ? "bg-emerald-600 hover:bg-emerald-700 text-white font-semibold" : "bg-primary hover:bg-primary/90 text-primary-foreground"}
-                        >
-                          Recommend Selection
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
+          {currentQuotes.length === 0 ? (
+            <div className="p-12 text-center border border-dashed border-border rounded-2xl bg-card">
+              <AlertCircle className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
+              <p className="font-bold text-sm">No bids received yet for this RFQ</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Please switch to the **Vendor** role and submit a quotation for this tender first!
+              </p>
             </div>
-          </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+              {/* Left: Dynamic Weighted Scoring Config Sliders */}
+              <Card className="bg-card border-border shadow-sm h-fit">
+                <CardHeader className="border-b border-border/80">
+                  <CardTitle className="font-display text-base flex items-center gap-1.5">
+                    <Sliders className="w-4.5 h-4.5 text-primary" /> Recommendation Engine
+                  </CardTitle>
+                  <CardDescription>Adjust weight factors to dynamically score bids</CardDescription>
+                </CardHeader>
+                <CardContent className="pt-6 space-y-6">
+                  {/* Slider 1: Price Importance */}
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-xs font-bold">
+                      <span className="text-muted-foreground">Price Importance</span>
+                      <span className="text-primary font-bold">{localPriceWeight}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      value={localPriceWeight}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value);
+                        setLocalPriceWeight(val);
+                        const remaining = 100 - val;
+                        setLocalDeliveryWeight(Math.round(remaining / 2));
+                        setLocalRatingWeight(Math.round(remaining / 2));
+                        setWeights(val, Math.round(remaining / 2), Math.round(remaining / 2));
+                      }}
+                      className="w-full accent-primary h-2 bg-muted rounded-lg appearance-none cursor-pointer"
+                    />
+                    <p className="text-[10px] text-muted-foreground leading-normal">Favors bids with lowest aggregate prices.</p>
+                  </div>
+
+                  {/* Slider 2: Delivery Speed */}
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-xs font-bold">
+                      <span className="text-muted-foreground">Lead Time Speed</span>
+                      <span className="text-secondary font-bold">{localDeliveryWeight}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      value={localDeliveryWeight}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value);
+                        setLocalDeliveryWeight(val);
+                        const remaining = 100 - val;
+                        setLocalPriceWeight(Math.round(remaining * 0.75));
+                        setLocalRatingWeight(Math.round(remaining * 0.25));
+                        setWeights(Math.round(remaining * 0.75), val, Math.round(remaining * 0.25));
+                      }}
+                      className="w-full accent-secondary h-2 bg-muted rounded-lg appearance-none cursor-pointer"
+                    />
+                    <p className="text-[10px] text-muted-foreground leading-normal">Favors suppliers offering rapid shipment execution.</p>
+                  </div>
+
+                  {/* Slider 3: Reputation */}
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-xs font-bold">
+                      <span className="text-muted-foreground">Supplier Rating</span>
+                      <span className="text-emerald-600 dark:text-emerald-400 font-bold">{localRatingWeight}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      value={localRatingWeight}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value);
+                        setLocalRatingWeight(val);
+                        const remaining = 100 - val;
+                        setLocalPriceWeight(Math.round(remaining * 0.75));
+                        setLocalDeliveryWeight(Math.round(remaining * 0.25));
+                        setWeights(Math.round(remaining * 0.75), Math.round(remaining * 0.25), val);
+                      }}
+                      className="w-full accent-emerald-500 h-2 bg-muted rounded-lg appearance-none cursor-pointer"
+                    />
+                    <p className="text-[10px] text-muted-foreground leading-normal">Favors suppliers with high performance records.</p>
+                  </div>
+
+                  {/* Scoring Funnel Recommendation output */}
+                  {calculatedBids.length > 0 && (
+                    <div className="p-4 rounded-xl bg-accent/30 dark:bg-accent/10 border border-accent/20 space-y-2 animate-in zoom-in-95 duration-200">
+                      <h4 className="font-bold text-xs text-primary dark:text-secondary flex items-center gap-1 select-none">
+                        <Zap className="w-4 h-4 fill-primary/10" /> Engine Recommendation:
+                      </h4>
+                      <div className="flex items-center justify-between mt-1">
+                        <span className="font-bold text-sm text-foreground">{calculatedBids[0].name}</span>
+                        <Badge className="bg-emerald-600 text-white font-bold text-[10px] px-2 py-0.5">
+                          Score: {calculatedBids[0].score}/100
+                        </Badge>
+                      </div>
+                      <p className="text-[10px] text-muted-foreground leading-normal">
+                        Optimal choice balancing cost, timeline efficiency, and supplier reputation parameters.
+                      </p>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Right Side Double Column: Side-by-Side Comparison Matrix */}
+              <div className="lg:col-span-2 space-y-6">
+                {/* Matrix Table Card */}
+                <Card className="bg-card border-border shadow-sm overflow-hidden">
+                  <CardHeader className="bg-muted/30 border-b border-border/80">
+                    <CardTitle className="font-display text-base">Per Line Item Bid Breakdown</CardTitle>
+                    <CardDescription>Lowest price highlighted in green indicators.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="p-0">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="border-b border-border text-muted-foreground font-bold uppercase bg-muted/10">
+                            <th className="p-4">Item Specifications</th>
+                            <th className="p-4 text-center">Qty</th>
+                            {currentQuotes.map((q) => (
+                              <th key={q.id} className="p-4">{q.vendorName}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {selectedRfq.items.map((item, idx) => {
+                            const prices = currentQuotes.map((q) => q.linePrices[idx] || 0);
+                            const minPrice = Math.min(...prices);
+                            return (
+                              <tr key={idx} className="hover:bg-muted/10 transition-colors">
+                                <td className="p-4 font-semibold text-foreground">{item.description}</td>
+                                <td className="p-4 text-center text-muted-foreground">{item.qty} {item.unit}</td>
+                                {currentQuotes.map((q) => {
+                                  const price = q.linePrices[idx] || 0;
+                                  const isMin = price === minPrice && currentQuotes.length > 1;
+                                  return (
+                                    <td key={q.id} className={`p-4 ${isMin ? "bg-emerald-50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-400 font-bold" : ""}`}>
+                                      ${price.toLocaleString()}
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            );
+                          })}
+                          {/* Totals Summary Row */}
+                          <tr className="font-bold bg-muted/20 border-t border-border">
+                            <td className="p-4 text-sm">Aggregate Total Bid</td>
+                            <td className="p-4"></td>
+                            {currentQuotes.map((q) => {
+                              const isRec = calculatedBids[0]?.name === q.vendorName;
+                              return (
+                                <td key={q.id} className={`p-4 text-sm ${isRec ? "text-emerald-600 dark:text-emerald-400 font-bold" : ""}`}>
+                                  ${q.totalPrice.toLocaleString()}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Dynamic Rankings & Direct Award Action */}
+                <Card className="bg-card border-border shadow-sm">
+                  <CardHeader>
+                    <CardTitle className="font-display text-base">Weighted Supplier Scores</CardTitle>
+                    <CardDescription>Recalculates instantly when weights adjust on the left.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {calculatedBids.map((bid, index) => (
+                      <div
+                        key={bid.name}
+                        className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all duration-300 ${
+                          index === 0
+                            ? "border-emerald-500 bg-emerald-50/20 dark:bg-emerald-950/10 shadow-sm"
+                            : "border-border hover:bg-muted/20"
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className={`w-8 h-8 rounded-lg font-bold flex items-center justify-center text-xs font-display transition-colors ${
+                            index === 0 ? "bg-emerald-500 text-white" : "bg-muted text-muted-foreground"
+                          }`}>
+                            #{index + 1}
+                          </div>
+                          <div>
+                            <p className="font-bold text-sm text-foreground">{bid.name}</p>
+                            <p className="text-[10px] text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 mt-0.5">
+                              <span>Rating: <strong className="text-foreground">{bid.rating}</strong></span>
+                              <span>Lead Time: <strong className="text-foreground">{bid.leadTime}</strong></span>
+                              <span>Total Price: <strong className="text-foreground">${bid.total.toLocaleString()}</strong></span>
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-4 justify-between sm:justify-end">
+                          <div className="text-right sm:text-right">
+                            <p className="text-[10px] text-muted-foreground font-semibold">Match Score</p>
+                            <p className={`text-lg font-bold font-display ${index === 0 ? "text-emerald-600 dark:text-emerald-400" : "text-foreground"}`}>{bid.score}/100</p>
+                          </div>
+                          <Button
+                            size="sm"
+                            onClick={() => handleAwardRecommendation(bid.name, bid.total)}
+                            className={`font-semibold cursor-pointer ${
+                              index === 0 ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow" : "bg-primary hover:bg-primary/95 text-primary-foreground"
+                            }`}
+                          >
+                            Recommend Selection
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

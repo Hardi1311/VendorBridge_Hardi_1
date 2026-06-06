@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { useRole } from "@/context/RoleContext";
 import {
   TrendingUp,
@@ -16,7 +16,6 @@ import {
   ArrowUpRight,
   Layers,
   ShoppingBag,
-  ExternalLink,
   Cpu,
   Truck,
   Wrench
@@ -26,23 +25,76 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 
 export default function DashboardPage() {
-  const { role, user } = useRole();
+  const { role, user, rfqs: contextRfqs, approvals, purchaseOrders, invoices, auditLogs } = useRole();
 
-  // Mock Recent RFQs list
-  const rfqs = [
-    { id: "RFQ-1024", title: "IT Hardware Upgrade", items: 8, status: "Published", bids: 3, deadline: "2026-06-12" },
-    { id: "RFQ-1025", title: "Office Furniture Supply", items: 15, status: "Draft", bids: 0, deadline: "2026-06-20" },
-    { id: "RFQ-1022", title: "Logistics Routing Contract", items: 3, status: "Awarded", bids: 5, deadline: "2026-06-01" },
-  ];
+  // Dynamic Recent RFQs list
+  const rfqs = useMemo(() => {
+    return contextRfqs.slice(0, 3).map((r) => ({
+      id: r.id,
+      title: r.title,
+      items: r.items.length,
+      status: r.status,
+      bids: r.bids,
+      deadline: r.deadline
+    }));
+  }, [contextRfqs]);
 
-  // Mock Pending approvals list
-  const pendingApprovals = [
-    { id: "APR-881", type: "Bid Award Selection", target: "RFQ-1024 (IT Hardware)", requester: "Dhruv Patel", amount: "$14,500", date: "Today" },
-    { id: "APR-882", type: "New Vendor Clearance", target: "Global Logistics Ltd", requester: "Admin System", amount: "N/A", date: "Yesterday" },
-  ];
+  // Dynamic Pending approvals list
+  const pendingApprovals = useMemo(() => {
+    return approvals.filter(ap => ap.status === "Pending").map((ap) => ({
+      id: ap.id,
+      type: ap.type,
+      target: `${ap.rfqId} (${ap.recommendedVendor})`,
+      requester: ap.requester.split(" ")[0],
+      amount: ap.amount,
+      date: "Today"
+    }));
+  }, [approvals]);
+
+  // Compute spend dynamically based on paid invoices
+  const calculatedSpends = useMemo(() => {
+    let itHardware = 42000;
+    let logistics = 24000;
+    let materials = 33000;
+    let services = 13000;
+
+    invoices.forEach((inv) => {
+      if (inv.status === "Paid") {
+        // Compute grand total
+        const subtotal = inv.items.reduce((s, item) => s + item.price * item.qty, 0);
+        const taxRate = inv.cgstRate + inv.sgstRate + inv.igstRate;
+        const total = subtotal * (1 + taxRate / 100);
+
+        // Exclude initial seed paid invoices to avoid double counting
+        if (inv.id === "INV-5588") return;
+
+        if (inv.vendorName.includes("Zenith") || inv.poId.includes("1024")) {
+          itHardware += total;
+        } else if (inv.vendorName.includes("Logistics") || inv.vendorName.includes("Movers")) {
+          logistics += total;
+        } else if (inv.vendorName.includes("Acme") || inv.vendorName.includes("Apex")) {
+          materials += total;
+        } else {
+          services += total;
+        }
+      }
+    });
+
+    const grandTotal = itHardware + logistics + materials + services;
+    return {
+      itHardware,
+      logistics,
+      materials,
+      services,
+      grandTotal
+    };
+  }, [invoices]);
 
   // Render role-specific stats cards
   const renderStats = () => {
+    const activeVendorsCount = 48; // default seed
+    const activeUsersCount = 12;
+
     switch (role) {
       case "admin":
         return (
@@ -51,7 +103,7 @@ export default function DashboardPage() {
               <CardContent className="p-6 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Active Users</p>
-                  <h3 className="text-3xl font-bold font-display mt-2">12</h3>
+                  <h3 className="text-3xl font-bold font-display mt-2">{activeUsersCount}</h3>
                   <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-0.5 mt-1">
                     <ArrowUpRight className="w-3.5 h-3.5" /> +2 this week
                   </span>
@@ -66,7 +118,7 @@ export default function DashboardPage() {
               <CardContent className="p-6 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Active Vendors</p>
-                  <h3 className="text-3xl font-bold font-display mt-2">48</h3>
+                  <h3 className="text-3xl font-bold font-display mt-2">{activeVendorsCount}</h3>
                   <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-0.5 mt-1">
                     <ArrowUpRight className="w-3.5 h-3.5" /> +5 onboarded
                   </span>
@@ -81,7 +133,7 @@ export default function DashboardPage() {
               <CardContent className="p-6 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">System Audit Logs</p>
-                  <h3 className="text-3xl font-bold font-display mt-2">241</h3>
+                  <h3 className="text-3xl font-bold font-display mt-2">{237 + auditLogs.length}</h3>
                   <span className="text-[10px] text-muted-foreground font-medium flex items-center gap-0.5 mt-1">
                     <Clock className="w-3.5 h-3.5" /> Immutable hashes active
                   </span>
@@ -95,15 +147,17 @@ export default function DashboardPage() {
         );
 
       case "officer":
+        const activeRfqsCount = contextRfqs.filter(r => r.status === "Published" || r.status === "Closed" || r.status === "Awaiting Approval").length;
+        const pendingQuotesCount = approvals.filter(a => a.status === "Pending").length;
         return (
           <>
             <Card className="bg-card border-border hover:shadow-md transition-shadow">
               <CardContent className="p-6 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Active RFQs</p>
-                  <h3 className="text-3xl font-bold font-display mt-2">5</h3>
+                  <h3 className="text-3xl font-bold font-display mt-2">{activeRfqsCount}</h3>
                   <span className="text-[10px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-0.5 mt-1">
-                    <Clock className="w-3.5 h-3.5" /> 2 close soon
+                    <Clock className="w-3.5 h-3.5" /> Live pipelines
                   </span>
                 </div>
                 <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
@@ -115,10 +169,10 @@ export default function DashboardPage() {
             <Card className="bg-card border-border hover:shadow-md transition-shadow">
               <CardContent className="p-6 flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Pending Quotes</p>
-                  <h3 className="text-3xl font-bold font-display mt-2">12</h3>
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Pending Approvals</p>
+                  <h3 className="text-3xl font-bold font-display mt-2">{pendingQuotesCount}</h3>
                   <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-0.5 mt-1">
-                    <ArrowUpRight className="w-3.5 h-3.5" /> 3 newly received
+                    <ArrowUpRight className="w-3.5 h-3.5" /> Awaiting signoff
                   </span>
                 </div>
                 <div className="w-12 h-12 rounded-xl bg-secondary/10 flex items-center justify-center text-secondary">
@@ -131,12 +185,12 @@ export default function DashboardPage() {
               <CardContent className="p-6 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Total Spend (YTD)</p>
-                  <h3 className="text-3xl font-bold font-display mt-2">$84,950</h3>
+                  <h3 className="text-3xl font-bold font-display mt-2">${Math.round(calculatedSpends.grandTotal).toLocaleString()}</h3>
                   <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-0.5 mt-1">
-                    <ArrowUpRight className="w-3.5 h-3.5" /> 12% below budget
+                    <ArrowUpRight className="w-3.5 h-3.5" /> Audited compliance rates
                   </span>
                 </div>
-                <div className="w-12 h-12 rounded-xl bg-emerald-100 dark:bg-emerald-950/45 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                <div className="w-12 h-12 rounded-xl bg-[#e9f0ee] dark:bg-emerald-950/45 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
                   <TrendingUp className="w-6 h-6" />
                 </div>
               </CardContent>
@@ -166,9 +220,11 @@ export default function DashboardPage() {
               <CardContent className="p-6 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Approved (YTD)</p>
-                  <h3 className="text-3xl font-bold font-display mt-2">$124,500</h3>
+                  <h3 className="text-3xl font-bold font-display mt-2">
+                    ${Math.round(approvals.filter(a => a.status === "Approved").reduce((sum, a) => sum + (parseInt(a.amount.replace(/[^0-9]/g, "")) || 0), 0)).toLocaleString()}
+                  </h3>
                   <span className="text-[10px] text-muted-foreground font-medium flex items-center gap-0.5 mt-1">
-                    Across 14 transactions
+                    Across {approvals.filter(a => a.status === "Approved").length} transactions
                   </span>
                 </div>
                 <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
@@ -195,13 +251,21 @@ export default function DashboardPage() {
         );
 
       case "vendor":
+        const openInvitesCount = contextRfqs.filter((r) => r.status === "Published").length;
+        const activePosCount = purchaseOrders.filter((po) => po.status === "Sent" || po.status === "Acknowledged").length;
+        const billedEarnings = invoices.filter(inv => inv.status === "Paid" && inv.vendorName.includes("Acme")).reduce((sum, inv) => {
+          const subtotal = inv.items.reduce((s, it) => s + it.price * it.qty, 0);
+          const tax = inv.cgstRate + inv.sgstRate + inv.igstRate;
+          return sum + subtotal * (1 + tax / 100);
+        }, 0) + 42000; // include initial seed paid invoice total
+
         return (
           <>
             <Card className="bg-card border-border hover:shadow-md transition-shadow">
               <CardContent className="p-6 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Open RFQ Invites</p>
-                  <h3 className="text-3xl font-bold font-display mt-2">2</h3>
+                  <h3 className="text-3xl font-bold font-display mt-2">{openInvitesCount}</h3>
                   <span className="text-[10px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-0.5 mt-1">
                     <Clock className="w-3.5 h-3.5" /> Bids due soon
                   </span>
@@ -216,7 +280,7 @@ export default function DashboardPage() {
               <CardContent className="p-6 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Active POs</p>
-                  <h3 className="text-3xl font-bold font-display mt-2">3</h3>
+                  <h3 className="text-3xl font-bold font-display mt-2">{activePosCount}</h3>
                   <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-0.5 mt-1">
                     Ready for fulfillment
                   </span>
@@ -231,12 +295,12 @@ export default function DashboardPage() {
               <CardContent className="p-6 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Billed Earnings</p>
-                  <h3 className="text-3xl font-bold font-display mt-2">$34,200</h3>
+                  <h3 className="text-3xl font-bold font-display mt-2">${Math.round(billedEarnings).toLocaleString()}</h3>
                   <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-0.5 mt-1">
-                    $18,500 paid
+                    GST clear payments settled
                   </span>
                 </div>
-                <div className="w-12 h-12 rounded-xl bg-emerald-100 dark:bg-emerald-950/45 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                <div className="w-12 h-12 rounded-xl bg-[#e9f0ee] dark:bg-emerald-950/45 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
                   <BadgeCent className="w-6 h-6" />
                 </div>
               </CardContent>
@@ -248,6 +312,23 @@ export default function DashboardPage() {
         return null;
     }
   };
+
+  // Convert spend totals to chart bar heights scaled out of maximum 160px
+  const chartHeights = useMemo(() => {
+    const maxVal = Math.max(
+      calculatedSpends.itHardware,
+      calculatedSpends.logistics,
+      calculatedSpends.materials,
+      calculatedSpends.services,
+      60000
+    );
+    return {
+      it: `${Math.round((calculatedSpends.itHardware / maxVal) * 160)}px`,
+      logistics: `${Math.round((calculatedSpends.logistics / maxVal) * 160)}px`,
+      materials: `${Math.round((calculatedSpends.materials / maxVal) * 160)}px`,
+      services: `${Math.round((calculatedSpends.services / maxVal) * 160)}px`
+    };
+  }, [calculatedSpends]);
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
@@ -266,21 +347,21 @@ export default function DashboardPage() {
         <div className="flex items-center gap-2.5">
           {role === "officer" && (
             <Link href="/rfqs">
-              <Button className="bg-primary hover:bg-primary/95 text-primary-foreground shadow flex items-center gap-1">
+              <Button className="bg-primary hover:bg-primary/95 text-primary-foreground shadow flex items-center gap-1 font-semibold">
                 <Plus className="w-4 h-4" /> Create RFQ
               </Button>
             </Link>
           )}
           {role === "vendor" && (
             <Link href="/portal/quotes">
-              <Button className="bg-primary hover:bg-primary/95 text-primary-foreground shadow">
+              <Button className="bg-primary hover:bg-primary/95 text-primary-foreground font-semibold shadow">
                 View Open Invites
               </Button>
             </Link>
           )}
           {role === "approver" && (
             <Link href="/approvals">
-              <Button className="bg-primary hover:bg-primary/95 text-primary-foreground shadow">
+              <Button className="bg-primary hover:bg-primary/95 text-primary-foreground font-semibold shadow">
                 View Approvals Inbox
               </Button>
             </Link>
@@ -308,8 +389,13 @@ export default function DashboardPage() {
                 <div className="flex-1 flex items-end justify-around gap-2 px-4 pt-6">
                   {/* Category 1: IT Hardware */}
                   <div className="flex flex-col items-center flex-1 group">
-                    <div className="w-full max-w-[44px] bg-primary rounded-t-lg transition-all duration-300 group-hover:opacity-90 relative" style={{ height: "140px" }}>
-                      <span className="absolute -top-7 left-1/2 -translate-x-1/2 text-[10px] font-bold bg-primary text-primary-foreground px-1 py-0.5 rounded shadow opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">$42k</span>
+                    <div
+                      className="w-full max-w-[44px] bg-primary rounded-t-lg transition-all duration-300 group-hover:opacity-90 relative"
+                      style={{ height: chartHeights.it }}
+                    >
+                      <span className="absolute -top-7 left-1/2 -translate-x-1/2 text-[10px] font-bold bg-primary text-primary-foreground px-1 py-0.5 rounded shadow opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-20">
+                        ${Math.round(calculatedSpends.itHardware).toLocaleString()}
+                      </span>
                     </div>
                     <span className="text-[10px] text-muted-foreground mt-2 truncate max-w-full font-medium flex items-center justify-center gap-1">
                       <Cpu className="w-3.5 h-3.5 text-primary shrink-0" /> IT Hardware
@@ -317,8 +403,13 @@ export default function DashboardPage() {
                   </div>
                   {/* Category 2: Logistics */}
                   <div className="flex flex-col items-center flex-1 group">
-                    <div className="w-full max-w-[44px] bg-secondary rounded-t-lg transition-all duration-300 group-hover:opacity-90 relative" style={{ height: "80px" }}>
-                      <span className="absolute -top-7 left-1/2 -translate-x-1/2 text-[10px] font-bold bg-secondary text-secondary-foreground px-1 py-0.5 rounded shadow opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">$24k</span>
+                    <div
+                      className="w-full max-w-[44px] bg-secondary rounded-t-lg transition-all duration-300 group-hover:opacity-90 relative"
+                      style={{ height: chartHeights.logistics }}
+                    >
+                      <span className="absolute -top-7 left-1/2 -translate-x-1/2 text-[10px] font-bold bg-secondary text-secondary-foreground px-1 py-0.5 rounded shadow opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-20">
+                        ${Math.round(calculatedSpends.logistics).toLocaleString()}
+                      </span>
                     </div>
                     <span className="text-[10px] text-muted-foreground mt-2 truncate max-w-full font-medium flex items-center justify-center gap-1">
                       <Truck className="w-3.5 h-3.5 text-secondary shrink-0" /> Logistics
@@ -326,17 +417,27 @@ export default function DashboardPage() {
                   </div>
                   {/* Category 3: Raw Materials */}
                   <div className="flex flex-col items-center flex-1 group">
-                    <div className="w-full max-w-[44px] bg-success rounded-t-lg transition-all duration-300 group-hover:opacity-90 relative" style={{ height: "110px" }}>
-                      <span className="absolute -top-7 left-1/2 -translate-x-1/2 text-[10px] font-bold bg-success text-success-foreground px-1 py-0.5 rounded shadow opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">$33k</span>
+                    <div
+                      className="w-full max-w-[44px] bg-emerald-500 rounded-t-lg transition-all duration-300 group-hover:opacity-90 relative"
+                      style={{ height: chartHeights.materials }}
+                    >
+                      <span className="absolute -top-7 left-1/2 -translate-x-1/2 text-[10px] font-bold bg-emerald-500 text-white px-1 py-0.5 rounded shadow opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-20">
+                        ${Math.round(calculatedSpends.materials).toLocaleString()}
+                      </span>
                     </div>
                     <span className="text-[10px] text-muted-foreground mt-2 truncate max-w-full font-medium flex items-center justify-center gap-1">
-                      <Layers className="w-3.5 h-3.5 text-success shrink-0" /> Materials
+                      <Layers className="w-3.5 h-3.5 text-emerald-500 shrink-0" /> Materials
                     </span>
                   </div>
                   {/* Category 4: Services */}
                   <div className="flex flex-col items-center flex-1 group">
-                    <div className="w-full max-w-[44px] bg-accent border border-primary/20 rounded-t-lg transition-all duration-300 group-hover:opacity-90 relative" style={{ height: "45px" }}>
-                      <span className="absolute -top-7 left-1/2 -translate-x-1/2 text-[10px] font-bold bg-accent text-accent-foreground border border-primary/20 px-1 py-0.5 rounded shadow opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">$13k</span>
+                    <div
+                      className="w-full max-w-[44px] bg-accent border border-primary/20 rounded-t-lg transition-all duration-300 group-hover:opacity-90 relative"
+                      style={{ height: chartHeights.services }}
+                    >
+                      <span className="absolute -top-7 left-1/2 -translate-x-1/2 text-[10px] font-bold bg-accent text-accent-foreground border border-primary/20 px-1 py-0.5 rounded shadow opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-20">
+                        ${Math.round(calculatedSpends.services).toLocaleString()}
+                      </span>
                     </div>
                     <span className="text-[10px] text-muted-foreground mt-2 truncate max-w-full font-medium flex items-center justify-center gap-1">
                       <Wrench className="w-3.5 h-3.5 text-accent-foreground shrink-0" /> Services
@@ -345,8 +446,8 @@ export default function DashboardPage() {
                 </div>
                 {/* Chart Grid Lines & Baseline */}
                 <div className="border-t border-border/80 flex items-center justify-between pt-2 text-[9px] text-muted-foreground font-semibold px-2">
-                  <span>Q1 Total Spend: $112,000</span>
-                  <span>Target Budget: $130,000</span>
+                  <span>YTD Total Spend: ${Math.round(calculatedSpends.grandTotal).toLocaleString()}</span>
+                  <span>Target Budget Limit: $180,000</span>
                 </div>
               </div>
             </CardContent>
@@ -365,27 +466,31 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent>
               <div className="divide-y divide-border">
-                {rfqs.map((rfq) => (
-                  <div key={rfq.id} className="py-4 first:pt-0 last:pb-0 flex items-center justify-between">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm font-display text-foreground">{rfq.id}</span>
-                        <span className="text-xs text-muted-foreground">• {rfq.title}</span>
+                {rfqs.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-4 text-center">No active RFQs found.</p>
+                ) : (
+                  rfqs.map((rfq) => (
+                    <div key={rfq.id} className="py-4 first:pt-0 last:pb-0 flex items-center justify-between">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm font-display text-foreground">{rfq.id}</span>
+                          <span className="text-xs text-muted-foreground">• {rfq.title}</span>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {rfq.items} items listed • Deadline: <span className="font-semibold">{rfq.deadline}</span>
+                        </p>
                       </div>
-                      <p className="text-xs text-muted-foreground">
-                        {rfq.items} items listed • Deadline: <span className="font-semibold">{rfq.deadline}</span>
-                      </p>
+                      <div className="flex items-center gap-3">
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wide bg-primary/10 text-primary">
+                          {rfq.status}
+                        </span>
+                        <span className="text-xs font-semibold text-muted-foreground">
+                          {rfq.bids} Bids
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wide bg-primary/10 text-primary">
-                        {rfq.status}
-                      </span>
-                      <span className="text-xs font-semibold text-muted-foreground">
-                        {rfq.bids} Bids
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </CardContent>
           </Card>
@@ -403,22 +508,26 @@ export default function DashboardPage() {
                 <CardDescription>Review and sign recommendation awards</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                {pendingApprovals.map((ap) => (
-                  <div key={ap.id} className="p-3 bg-muted/40 hover:bg-muted/80 rounded-xl border border-border space-y-2 transition-colors">
-                    <div className="flex justify-between items-start">
-                      <span className="text-[10px] font-bold text-primary px-1.5 py-0.5 rounded bg-primary/10">{ap.id}</span>
-                      <span className="text-[10px] text-muted-foreground font-medium">{ap.date}</span>
+                {pendingApprovals.length === 0 ? (
+                  <p className="text-xs text-muted-foreground text-center py-4">No pending approvals required.</p>
+                ) : (
+                  pendingApprovals.map((ap) => (
+                    <div key={ap.id} className="p-3 bg-muted/40 hover:bg-muted/80 rounded-xl border border-border space-y-2 transition-colors">
+                      <div className="flex justify-between items-start">
+                        <span className="text-[10px] font-bold text-primary px-1.5 py-0.5 rounded bg-primary/10">{ap.id}</span>
+                        <span className="text-[10px] text-muted-foreground font-medium">{ap.date}</span>
+                      </div>
+                      <div>
+                        <p className="font-bold text-xs">{ap.type}</p>
+                        <p className="text-[11px] text-muted-foreground">{ap.target}</p>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] pt-1.5 border-t border-border/70 text-muted-foreground">
+                        <span>By: {ap.requester}</span>
+                        <span className="font-bold text-foreground">{ap.amount}</span>
+                      </div>
                     </div>
-                    <div>
-                      <p className="font-bold text-xs">{ap.type}</p>
-                      <p className="text-[11px] text-muted-foreground">{ap.target}</p>
-                    </div>
-                    <div className="flex items-center justify-between text-[10px] pt-1.5 border-t border-border/70 text-muted-foreground">
-                      <span>By: {ap.requester}</span>
-                      <span className="font-bold text-foreground">{ap.amount}</span>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
                 <Link href="/approvals" className="block">
                   <Button className="w-full bg-warning hover:bg-warning/95 text-warning-foreground text-xs font-bold py-2">
                     Open Approvals Console
@@ -450,7 +559,7 @@ export default function DashboardPage() {
                 </Link>
                 <Link href="/analytics">
                   <Button variant="outline" className="w-full flex flex-col items-start gap-1 p-3 h-auto text-left">
-                    <TrendingUp className="w-4.5 h-4.5 text-success" />
+                    <TrendingUp className="w-4.5 h-4.5 text-emerald-500" />
                     <span className="font-bold text-[11px] text-foreground mt-1">Spend Reports</span>
                   </Button>
                 </Link>
@@ -466,32 +575,18 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
-                <div className="flex gap-3">
-                  <div className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0 animate-ping"></div>
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-semibold text-foreground">RFQ #1024 Bid Received</p>
-                    <p className="text-[10px] text-muted-foreground">Acme Industrial submitted bid: $14,500</p>
-                    <span className="text-[9px] text-muted-foreground/60">3 mins ago</span>
+                {auditLogs.slice(0, 3).map((log, idx) => (
+                  <div key={log.id} className="flex gap-3 animate-in fade-in duration-200">
+                    <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${idx === 0 ? "bg-emerald-500 animate-ping" : "bg-blue-500"}`}></div>
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-semibold text-foreground">
+                        {log.action.replace(/_/g, " ")}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground leading-normal">{log.target}</p>
+                      <span className="text-[9px] text-muted-foreground/60">{log.timestamp.split(" ")[1] || "Just now"}</span>
+                    </div>
                   </div>
-                </div>
-
-                <div className="flex gap-3">
-                  <div className="w-2 h-2 rounded-full bg-blue-500 mt-1.5 shrink-0"></div>
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-semibold text-foreground">PO #9088 Acknowledged</p>
-                    <p className="text-[10px] text-muted-foreground">Acme Supplies verified PO receipt</p>
-                    <span className="text-[9px] text-muted-foreground/60">1 hour ago</span>
-                  </div>
-                </div>
-
-                <div className="flex gap-3">
-                  <div className="w-2 h-2 rounded-full bg-amber-500 mt-1.5 shrink-0"></div>
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-semibold text-foreground">RFQ #1021 Deadline Expired</p>
-                    <p className="text-[10px] text-muted-foreground">System auto-closed submissions portal</p>
-                    <span className="text-[9px] text-muted-foreground/60">4 hours ago</span>
-                  </div>
-                </div>
+                ))}
               </div>
             </CardContent>
           </Card>

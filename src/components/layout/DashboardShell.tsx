@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
+import SandboxWalkthrough from "../ui/SandboxWalkthrough";
 import { X } from "lucide-react";
 
 interface DashboardShellProps {
@@ -50,6 +51,8 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           {children}
         </main>
       </div>
+
+      <SandboxWalkthrough />
     </div>
   );
 }

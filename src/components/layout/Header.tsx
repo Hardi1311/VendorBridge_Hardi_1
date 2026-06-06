@@ -112,16 +112,20 @@ const mockNotifications: Record<UserRole, NotificationItem[]> = {
 };
 
 export default function Header({ onToggleSidebar }: HeaderProps) {
-  const { role, switchRole, mockUsers } = useRole();
+  const { role, switchRole, mockUsers, notifications: contextNotifs } = useRole();
   const [readStatuses, setReadStatuses] = useState<Record<string, boolean>>({});
   const [showNotifications, setShowNotifications] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
 
   // Compute notifications dynamically based on active role & read state records
-  const notifications = (mockNotifications[role] || []).map((n) => ({
-    ...n,
-    read: readStatuses[`${role}-${n.id}`] ?? n.read,
-  }));
+  const notifications = React.useMemo(() => {
+    return (contextNotifs || [])
+      .filter((n) => n.role === role)
+      .map((n) => ({
+        ...n,
+        read: readStatuses[`${role}-${n.id}`] ?? n.read,
+      }));
+  }, [contextNotifs, role, readStatuses]);
 
   const toggleDarkMode = () => {
     const nextDark = !isDarkMode;
@@ -135,9 +139,11 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
 
   const markAllRead = () => {
     const updated = { ...readStatuses };
-    (mockNotifications[role] || []).forEach((n) => {
-      updated[`${role}-${n.id}`] = true;
-    });
+    (contextNotifs || [])
+      .filter((n) => n.role === role)
+      .forEach((n) => {
+        updated[`${role}-${n.id}`] = true;
+      });
     setReadStatuses(updated);
   };
 

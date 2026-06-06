@@ -1,20 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { useRole } from "@/context/RoleContext";
 import {
   CheckCircle2,
-  XCircle,
   Clock,
   MessageSquare,
-  FileCheck,
   Building,
   User,
-  Sliders,
-  DollarSign,
   History,
-  Activity,
-  ArrowRight,
   ShieldCheck,
   AlertCircle
 } from "lucide-react";
@@ -23,108 +17,33 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 
-interface ApprovalRequest {
-  id: string;
-  type: string;
-  rfqId: string;
-  title: string;
-  requester: string;
-  recommendedVendor: string;
-  amount: string;
-  date: string;
-  status: "Pending" | "Approved" | "Rejected";
-  remarks?: string;
-  history: { actor: string; action: string; time: string; details?: string }[];
-}
-
 export default function ApprovalsInbox() {
-  const { role } = useRole();
+  const { role, approvals: requests, approveRequest, rejectRequest } = useRole();
 
-  // Mock list of approvals
-  const [requests, setRequests] = useState<ApprovalRequest[]>([
-    {
-      id: "APR-881",
-      type: "Bid Award Selection",
-      rfqId: "RFQ-1024",
-      title: "IT Infrastructure Upgrade",
-      requester: "Dhruv Patel (Procurement)",
-      recommendedVendor: "Zenith Solutions Corp",
-      amount: "$10,680",
-      date: "Today",
-      status: "Pending",
-      history: [
-        { actor: "Dhruv Patel", action: "Created Recommendation Request", time: "10 mins ago", details: "Recommended award to Zenith Solutions due to 4.2★ rating and shortest lead time (3 days)." },
-        { actor: "System Engine", action: "Scoring Weight Applied", time: "10 mins ago", details: "Scoring weights: Price (60%), Delivery (20%), Rating (20%)." }
-      ]
-    },
-    {
-      id: "APR-882",
-      type: "New Vendor Clearance",
-      rfqId: "N/A",
-      title: "Clearance: Global Logistics Ltd",
-      requester: "Admin System",
-      recommendedVendor: "Global Logistics Ltd",
-      amount: "N/A",
-      date: "Yesterday",
-      status: "Pending",
-      history: [
-        { actor: "Admin System", action: "Triggered Onboarding Clearance", time: "1 day ago", details: "GST registration, risk rating, and background verification cleared." }
-      ]
-    },
-    {
-      id: "APR-880",
-      type: "Purchase Override",
-      rfqId: "RFQ-1011",
-      title: "Silicon wafer shipment 3C",
-      requester: "Dhruv Patel",
-      recommendedVendor: "Acme Industrial Ltd",
-      amount: "$42,000",
-      date: "3 days ago",
-      status: "Approved",
-      remarks: "Urgent wafer supply, approved override on standard bidding duration constraint.",
-      history: [
-        { actor: "Dhruv Patel", action: "Submitted Override Request", time: "3 days ago" },
-        { actor: "Sarah Jenkins (Approver)", action: "Approved Award Selection", time: "3 days ago", details: "Approved override due to silicon wafer scarcity warning." }
-      ]
+  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(
+    requests.length > 0 ? requests[0].id : null
+  );
+
+  // Auto select first request if none is selected
+  React.useEffect(() => {
+    if (!selectedRequestId && requests.length > 0) {
+      setSelectedRequestId(requests[0].id);
     }
-  ]);
+  }, [requests, selectedRequestId]);
 
-  const [selectedRequest, setSelectedRequest] = useState<ApprovalRequest | null>(requests[0]);
+  const selectedRequest = useMemo(() => {
+    return requests.find((r) => r.id === selectedRequestId) || null;
+  }, [requests, selectedRequestId]);
+
   const [remarks, setRemarks] = useState("");
   const [rejectReason, setRejectReason] = useState("");
   const [showRejectForm, setShowRejectForm] = useState(false);
 
   const handleApprove = () => {
     if (!selectedRequest) return;
-    const comment = remarks || "Approved in accordance with procurement specs.";
+    const comment = remarks || "Approved in accordance with procurement specifications.";
 
-    setRequests(prev =>
-      prev.map(r =>
-        r.id === selectedRequest.id
-          ? {
-              ...r,
-              status: "Approved",
-              remarks: comment,
-              history: [
-                ...r.history,
-                { actor: "Sarah Jenkins (Manager)", action: "Approved Request", time: "Just now", details: comment }
-              ]
-            }
-          : r
-      )
-    );
-
-    // Update locally selected detail view
-    setSelectedRequest(prev => prev ? {
-      ...prev,
-      status: "Approved",
-      remarks: comment,
-      history: [
-        ...prev.history,
-        { actor: "Sarah Jenkins (Manager)", action: "Approved Request", time: "Just now", details: comment }
-      ]
-    } : null);
-
+    approveRequest(selectedRequest.id, comment);
     setRemarks("");
     alert(`Request ${selectedRequest.id} has been Approved.`);
   };
@@ -136,32 +55,7 @@ export default function ApprovalsInbox() {
       return;
     }
 
-    setRequests(prev =>
-      prev.map(r =>
-        r.id === selectedRequest.id
-          ? {
-              ...r,
-              status: "Rejected",
-              remarks: rejectReason,
-              history: [
-                ...r.history,
-                { actor: "Sarah Jenkins (Manager)", action: "Rejected Request", time: "Just now", details: `Reason: ${rejectReason}` }
-              ]
-            }
-          : r
-      )
-    );
-
-    setSelectedRequest(prev => prev ? {
-      ...prev,
-      status: "Rejected",
-      remarks: rejectReason,
-      history: [
-        ...prev.history,
-        { actor: "Sarah Jenkins (Manager)", action: "Rejected Request", time: "Just now", details: `Reason: ${rejectReason}` }
-      ]
-    } : null);
-
+    rejectRequest(selectedRequest.id, rejectReason);
     setRejectReason("");
     setShowRejectForm(false);
     alert(`Request ${selectedRequest.id} has been Rejected.`);
@@ -188,46 +82,50 @@ export default function ApprovalsInbox() {
               <CardTitle className="font-display text-sm">Clearance Inbox</CardTitle>
             </CardHeader>
             <CardContent className="p-2 space-y-2">
-              {requests.map((req) => (
-                <div
-                  key={req.id}
-                  onClick={() => {
-                    setSelectedRequest(req);
-                    setShowRejectForm(false);
-                    setRemarks("");
-                  }}
-                  className={`p-3.5 rounded-xl border transition-all duration-200 cursor-pointer ${
-                    selectedRequest?.id === req.id
-                      ? "border-primary bg-primary/5 dark:bg-primary/10 shadow-sm"
-                      : "border-border hover:bg-muted/30"
-                  }`}
-                >
-                  <div className="flex justify-between items-start">
-                    <span className="text-[10px] font-bold font-display text-primary px-1.5 py-0.5 rounded bg-primary/10">
-                      {req.id}
-                    </span>
-                    <Badge
-                      className={
-                        req.status === "Pending"
-                          ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 text-[9px] font-bold"
-                          : req.status === "Approved"
-                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 text-[9px] font-bold"
-                          : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 text-[9px] font-bold"
-                      }
-                    >
-                      {req.status}
-                    </Badge>
+              {requests.length === 0 ? (
+                <p className="text-xs text-muted-foreground p-4 text-center">No approvals requests found.</p>
+              ) : (
+                requests.map((req) => (
+                  <div
+                    key={req.id}
+                    onClick={() => {
+                      setSelectedRequestId(req.id);
+                      setShowRejectForm(false);
+                      setRemarks("");
+                    }}
+                    className={`p-3.5 rounded-xl border transition-all duration-200 cursor-pointer ${
+                      selectedRequestId === req.id
+                        ? "border-primary bg-primary/5 dark:bg-primary/10 shadow-sm"
+                        : "border-border hover:bg-muted/30"
+                    }`}
+                  >
+                    <div className="flex justify-between items-start">
+                      <span className="text-[10px] font-bold font-display text-primary px-1.5 py-0.5 rounded bg-primary/10">
+                        {req.id}
+                      </span>
+                      <Badge
+                        className={
+                          req.status === "Pending"
+                            ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 text-[9px] font-bold"
+                            : req.status === "Approved"
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 text-[9px] font-bold"
+                            : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 text-[9px] font-bold"
+                        }
+                      >
+                        {req.status}
+                      </Badge>
+                    </div>
+                    <div className="mt-2.5">
+                      <p className="font-bold text-xs text-foreground">{req.type}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">{req.title}</p>
+                    </div>
+                    <div className="mt-3 flex justify-between items-center text-[10px] text-muted-foreground pt-2 border-t border-border/50">
+                      <span>By: {req.requester.split(" ")[0]}</span>
+                      <span className="font-bold text-foreground">{req.amount}</span>
+                    </div>
                   </div>
-                  <div className="mt-2.5">
-                    <p className="font-bold text-xs text-foreground">{req.type}</p>
-                    <p className="text-[11px] text-muted-foreground truncate">{req.title}</p>
-                  </div>
-                  <div className="mt-3 flex justify-between items-center text-[10px] text-muted-foreground pt-2 border-t border-border/50">
-                    <span>By: {req.requester.split(" ")[0]}</span>
-                    <span className="font-bold text-foreground">{req.amount}</span>
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </CardContent>
           </Card>
         </div>
@@ -293,7 +191,15 @@ export default function ApprovalsInbox() {
                   {/* Decision controls if Pending */}
                   {selectedRequest.status === "Pending" && (
                     <div className="pt-4 border-t border-border space-y-4">
-                      {!showRejectForm ? (
+                      {role !== "approver" ? (
+                        <div className="p-4 border border-dashed border-border rounded-xl bg-muted/40 text-center space-y-2">
+                          <AlertCircle className="w-6 h-6 text-primary mx-auto" />
+                          <p className="font-bold text-xs">Clearance Clearance Required</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            You are viewing this as **{role}**. Please switch role to **approver** in the top header or guide widget to authorize this recommendation.
+                          </p>
+                        </div>
+                      ) : !showRejectForm ? (
                         <div className="space-y-3">
                           <label className="text-xs font-bold text-foreground">Add Approval Remarks (Optional)</label>
                           <Input
@@ -305,20 +211,20 @@ export default function ApprovalsInbox() {
                             <Button
                               variant="outline"
                               onClick={() => setShowRejectForm(true)}
-                              className="text-destructive hover:bg-destructive/10 border-destructive/20"
+                              className="text-destructive hover:bg-destructive/10 border-destructive/20 cursor-pointer"
                             >
                               Reject Request
                             </Button>
                             <Button
                               onClick={handleApprove}
-                              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1 shadow"
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1 shadow cursor-pointer"
                             >
                               <ShieldCheck className="w-4 h-4" /> Approve Recommendation
                             </Button>
                           </div>
                         </div>
                       ) : (
-                        <div className="space-y-3 bg-red-50/20 dark:bg-red-950/10 p-4 rounded-xl border border-red-500/20">
+                        <div className="space-y-3 bg-red-50/20 dark:bg-red-950/10 p-4 rounded-xl border border-red-500/20 animate-in slide-in-from-top-3 duration-250">
                           <label className="text-xs font-bold text-destructive">Rejection Remarks (Required)</label>
                           <textarea
                             rows={2}
@@ -369,17 +275,17 @@ export default function ApprovalsInbox() {
                   <div className="space-y-6 relative before:absolute before:left-3.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-border">
                     {selectedRequest.history.map((h, i) => (
                       <div key={i} className="flex gap-4 relative">
-                        <div className="w-7.5 h-7.5 rounded-full bg-muted border border-border flex items-center justify-center shrink-0 z-10 text-xs font-bold">
+                        <div className="w-7.5 h-7.5 rounded-full bg-muted border border-border flex items-center justify-center shrink-0 z-10 text-xs font-bold font-mono">
                           {i + 1}
                         </div>
                         <div className="space-y-1 pt-0.5">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                             <span className="font-bold text-xs text-foreground">{h.action}</span>
                             <span className="text-[10px] text-muted-foreground font-medium">• {h.actor}</span>
                             <span className="text-[9px] text-muted-foreground/60 ml-auto">{h.time}</span>
                           </div>
                           {h.details && (
-                            <p className="text-[11px] text-muted-foreground bg-muted/20 p-2 rounded border border-border/50 max-w-lg">
+                            <p className="text-[11px] text-muted-foreground bg-muted/20 p-2 rounded border border-border/50 max-w-lg mt-1">
                               {h.details}
                             </p>
                           )}

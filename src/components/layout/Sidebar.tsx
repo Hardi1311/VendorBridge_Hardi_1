@@ -38,6 +38,8 @@ const navItemsByRole: Record<UserRole, NavItem[]> = {
     { name: "Vendor Controls", href: "/vendors", icon: UserCheck },
     { name: "Security Audit Logs", href: "/audit", icon: Activity },
     { name: "System Analytics", href: "/analytics", icon: TrendingUp },
+    { name: "RFQ Workspace", href: "/rfqs", icon: ClipboardList },
+    { name: "Purchase Orders", href: "/purchase-orders", icon: FolderOpen },
     { name: "Settings", href: "/settings", icon: Settings },
   ],
   officer: [
@@ -53,6 +55,8 @@ const navItemsByRole: Record<UserRole, NavItem[]> = {
     { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     { name: "Approvals Inbox", href: "/approvals", icon: CheckSquare },
     { name: "Overview Trends", href: "/analytics", icon: TrendingUp },
+    { name: "RFQ Workspace", href: "/rfqs", icon: ClipboardList },
+    { name: "Purchase Orders", href: "/purchase-orders", icon: FolderOpen },
     { name: "Settings", href: "/settings", icon: Settings },
   ],
   vendor: [
@@ -60,6 +64,8 @@ const navItemsByRole: Record<UserRole, NavItem[]> = {
     { name: "Open Bids / RFQs", href: "/portal/quotes", icon: BadgeCent },
     { name: "Purchase Orders", href: "/purchase-orders", icon: FolderOpen },
     { name: "My Invoices", href: "/invoices", icon: FileText },
+    { name: "RFQ Workspace", href: "/rfqs", icon: ClipboardList },
+    { name: "Spend Analytics", href: "/analytics", icon: TrendingUp },
     { name: "Settings", href: "/settings", icon: Settings },
   ],
 };
